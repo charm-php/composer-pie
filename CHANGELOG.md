@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Fix: an extension whose tag has no GitHub release is built from source instead of failing ("Could not find release by tag name").
+
 ## 0.1.0 (2026-11-18)
 
 First release.

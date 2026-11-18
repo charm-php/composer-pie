@@ -136,4 +136,14 @@ final class PhpExtTest extends TestCase
         $this->assertSame(['ds'], PhpExt::uninstall($this->dir, $this->conf, 'php-ds/ext-ds'));
         $this->assertArrayHasKey('php-ds/ext-ds', json_decode(file_get_contents($this->dir . '/pie/php8.5_abc/pie.json'), true)['require']);
     }
+
+    public function testNoBinaryFallsBackToSourceBuild(): void
+    {
+        // PIE wraps its error boxes, even mid-word
+        $this->assertTrue(PhpExt::noBinary("  Could not find release asset for phasync/ext-swerve:0.1.0 named one of\n php_swerve-0.1.0_php8.5-x86_64-linux-glibc.zip"));
+        $this->assertTrue(PhpExt::noBinary("  Could not find a way to download phasync/ext-swerve as all possible download URL methods were sup\n  pressed"));
+        // A tag without a GitHub release (regression: this failed instead of building)
+        $this->assertTrue(PhpExt::noBinary("  Could not find release by tag na\n  me for 0.1.0"));
+        $this->assertFalse(PhpExt::noBinary('  Could not resolve phasync/ext-swerve to a version'));
+    }
 }

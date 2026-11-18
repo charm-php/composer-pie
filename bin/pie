@@ -152,8 +152,7 @@ if ($command === 'install' || $command === 'upgrade') {
     $args = [...$args, '--no-build-tools-check', '--no-system-dependencies-check'];
     // First try only pre-built binaries, so a build environment is not needed unless there is no other way.
     [$exit, $stderr] = $runPie([...$args, '--suppress-download-url-method=composer-default', '--suppress-download-url-method=pre-packaged-source'], $env, true);
-    $flat = preg_replace('/\s+/', '', $stderr);  // PIE wraps its error boxes, even mid-word
-    if ($exit !== 0 && (str_contains($flat, 'allpossibledownloadURLmethodsweresuppressed') || str_contains($flat, 'Couldnotfindreleaseassetfor'))) {
+    if ($exit !== 0 && PhpExt::noBinary($stderr)) {
         fwrite(STDERR, "composer-pie: no pre-built binary for this platform; building from source\n");
         $toolchain = new Toolchain($cache, $php);
         $path = (string) getenv('PATH');

@@ -20,6 +20,16 @@ final class PhpExt
      * The conf.d directory for one PHP binary: named after its resolved path, so `php` and `php8.5` share one.
      * bin/php computes the same name in sh.
      */
+    /** Whether PIE's error output says no pre-built binary exists, so building from source is the way on. */
+    public static function noBinary(string $stderr): bool
+    {
+        $flat = preg_replace('/\s+/', '', $stderr);  // PIE wraps its error boxes, even mid-word
+
+        return str_contains($flat, 'allpossibledownloadURLmethodsweresuppressed')
+            || str_contains($flat, 'Couldnotfindreleaseassetfor')
+            || str_contains($flat, 'Couldnotfindreleasebytagname');  // a tag without a GitHub release
+    }
+
     public static function confDirFor(string $phpExtDir, string $phpBinary): string
     {
         $real = realpath($phpBinary) ?: $phpBinary;
