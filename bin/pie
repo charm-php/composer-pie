@@ -138,21 +138,47 @@ if ($command === 'install') {
     }
 }
 
-// Runs PIE. Optionally holds back its stderr, to show it only if we do not go on to try something else.
-$runPie = function (array $args, array $env, bool $holdStderr) use ($php, $phar): array {
-    $process = proc_open([$php, $phar, ...$args], [STDIN, STDOUT, $holdStderr ? ['pipe', 'w'] : STDERR], $pipes, null, $env);
-    $stderr = $holdStderr ? stream_get_contents($pipes[2]) : '';
+// Runs PIE. $capture: 'none' passes its output through, 'stderr' holds back its stderr (shown only if we do not go
+// on to try something else), 'all' holds back everything (shown only if it fails).
+$runPie = function (array $args, array $env, string $capture) use ($php, $phar): array {
+    $spec = [STDIN, $capture === 'all' ? ['pipe', 'w'] : STDOUT, $capture === 'none' ? STDERR : ['pipe', 'w']];
+    if ($capture === 'all') {
+        $spec[2] = ['redirect', 1];
+    }
+    $process = proc_open([$php, $phar, ...$args], $spec, $pipes, null, $env);
+    $out = $capture === 'none' ? '' : stream_get_contents($pipes[$capture === 'all' ? 1 : 2]);
 
-    return [proc_close($process), $stderr];
+    return [proc_close($process), $out];
 };
+
+// An explicit package install is quiet: one line per extension, PIE's full output only if it fails or with -v.
+// Project mode stays as PIE shows it, since it may ask which package provides an extension.
+$verbose = (bool) array_intersect($args, ['-v', '-vv', '-vvv', '--verbose']);
+$quiet = false;
+$package = null;
+if ($command === 'install' || $command === 'upgrade') {
+    foreach (array_slice($args, array_search($command, $args) + 1) as $arg) {
+        if (preg_match('#^[\w.-]+/[\w.-]+(:.*)?$#', $arg)) {
+            $package = $arg;
+        }
+    }
+    $quiet = $package !== null && !$verbose;
+}
 
 if ($command === 'install' || $command === 'upgrade') {
     // Never let PIE offer to install build tools or libraries with the system package manager (sudo): the
     // build environment is ours to check, below.
     $args = [...$args, '--no-build-tools-check', '--no-system-dependencies-check'];
     // First try only pre-built binaries, so a build environment is not needed unless there is no other way.
-    [$exit, $stderr] = $runPie([...$args, '--suppress-download-url-method=composer-default', '--suppress-download-url-method=pre-packaged-source'], $env, true);
+    if ($quiet) {
+        $args[] = '--no-interaction';  // nobody sees a question while its output is held back
+        fwrite(STDERR, "composer-pie: installing $package\n");
+    }
+    $how = 'pre-built binary';
+    [$exit, $stderr] = $runPie([...$args, '--suppress-download-url-method=composer-default', '--suppress-download-url-method=pre-packaged-source'], $env, $quiet ? 'all' : 'stderr');
+    $output = $stderr;
     if ($exit !== 0 && PhpExt::noBinary($stderr)) {
+        $how = 'built from source';
         fwrite(STDERR, "composer-pie: no pre-built binary for this platform; building from source\n");
         $toolchain = new Toolchain($cache, $php);
         $path = (string) getenv('PATH');
@@ -188,12 +214,19 @@ if ($command === 'install' || $command === 'upgrade') {
             }
             $toolBin !== null && $env['PATH'] = $toolBin . ':' . $path;
         }
-        [$exit] = $runPie([...$args, '--with-php-config=' . $phpConfig[0], '--with-phpize-path=' . $phpConfig[1]], $env, false);
-    } else {
+        [$exit, $output] = $runPie([...$args, '--with-php-config=' . $phpConfig[0], '--with-phpize-path=' . $phpConfig[1]], $env, $quiet ? 'all' : 'none');
+    } elseif (!$quiet || $exit !== 0) {
         fwrite(STDERR, $stderr);
+        $output = '';
+    }
+    if ($quiet && $exit !== 0) {
+        fwrite(STDERR, $output);
+    } elseif ($quiet) {
+        preg_match('/Found package: (\S+)/', $output, $m);
+        fwrite(STDERR, 'composer-pie: installed ' . ($m[1] ?? $package) . " ($how)\n");
     }
 } else {
-    [$exit] = $runPie($args, $env, false);
+    [$exit] = $runPie($args, $env, 'none');
 }
 
 // Does the system PHP, without the project's extensions, already load extension $name?
@@ -221,7 +254,12 @@ if (($command === 'install' || $command === 'upgrade') && is_file($root . '/comp
         }
     }
     if ($changed && is_file($root . '/composer.lock')) {
-        fwrite(STDERR, "composer-pie: composer.json changed; run `composer update --lock` to refresh composer.lock's hash\n");
+        // config.platform is part of composer.lock's content hash: refresh the hash (no package changes), so
+        // `composer install` does not call the lock file outdated
+        exec(escapeshellarg(getenv('COMPOSER_BINARY') ?: 'composer') . ' update --lock --no-install --no-interaction --quiet -d ' . escapeshellarg($root) . ' 2>&1', $out, $status);
+        if ($status !== 0) {
+            fwrite(STDERR, "composer-pie: composer.json changed; run `composer update --lock` to refresh composer.lock's hash\n");
+        }
     }
 }
 if ($exit === 0 && ($command === 'install' || $command === 'upgrade')) {

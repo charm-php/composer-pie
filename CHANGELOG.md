@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- `vendor/bin/pie install <package>` is quiet: one line as it starts and one when done (`installed vendor/package:1.2.3 (pre-built binary)` or `(built from source)`); PIE's full output only when it fails, or with `-v`. Project mode (`vendor/bin/pie install` without a package) shows PIE's output as before, since PIE may ask which package to use.
+- composer.lock's content hash is refreshed after composer-pie writes `config.platform` (`composer update --lock --no-install`), so `composer install` no longer calls the lock file outdated and there is no `composer update --lock` hint to follow.
 - Fix: an extension whose tag has no GitHub release is built from source instead of failing ("Could not find release by tag name").
 
 ## 0.1.0 (2026-11-18)

@@ -126,6 +126,8 @@ final class IntegrationTest extends TestCase
         $this->sh('vendor/bin/pie install php-ds/ext-ds');
         $platform = json_decode(file_get_contents($this->project . '/composer.json'), true)['config']['platform'];
         $this->assertMatchesRegularExpression('/^\d+\.\d+/', $platform['ext-ds']);
+        // the lock hash follows config.platform (regression: composer install called the lock file outdated)
+        $this->assertStringNotContainsString('not up to date', $this->sh('composer install --dry-run --no-interaction'));
         $this->sh('composer require test/needs-ds:@dev --no-interaction');
 
         $this->sh('vendor/bin/pie uninstall php-ds/ext-ds');
