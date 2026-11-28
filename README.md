@@ -120,8 +120,7 @@ If several packages provide an extension, PIE asks which one to use; pass `--sel
 composer-pie remembers the choice in `composer.json`.
 
 After an install, composer-pie also records the extension in `composer.json` (`config.platform`), so Composer
-accepts packages that require it. If you have a `composer.lock`, run `composer update --lock` once after the first
-install.
+accepts packages that require it, and refreshes `composer.lock`'s hash to match.
 
 To remove an extension from the project: `vendor/bin/pie uninstall xdebug/xdebug`.
 
