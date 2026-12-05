@@ -40,11 +40,28 @@ if (!is_file($phar) || hash_file('sha256', $phar) !== PIE_SHA256) {
 // Composer checks `ext-*` requirements against the PHP that runs Composer, which does not load the project's
 // extensions. config.platform in composer.json tells it what the project's PHP will have.
 $root = dirname($vendor);
-$composerConfig = function (string ...$args) use ($root): void {
-    exec(escapeshellarg(getenv('COMPOSER_BINARY') ?: 'composer') . ' config --no-interaction -d ' . escapeshellarg($root) . ' ' . implode(' ', array_map('escapeshellarg', $args)) . ' 2>&1', $out, $status);
-    if ($status !== 0) {
-        fwrite(STDERR, "composer-pie: could not update composer.json config.platform: " . implode("\n", $out) . "\n");
+// Composer itself: the one running us (it sets COMPOSER_BINARY for scripts), `composer` on PATH, or a composer.phar
+// in the project
+$composer = null;
+foreach ([getenv('COMPOSER_BINARY') ?: '', ...array_map(fn ($d) => "$d/composer", explode(PATH_SEPARATOR, (string) getenv('PATH'))), $root . '/composer.phar', getcwd() . '/composer.phar'] as $candidate) {
+    if ($candidate !== '' && is_file($candidate)) {
+        $composer = is_executable($candidate) && !str_ends_with($candidate, '.phar') ? escapeshellarg($candidate) : escapeshellarg(PHP_BINARY) . ' ' . escapeshellarg($candidate);
+        break;
     }
+}
+$unrecorded = [];  // composer config commands we could not run, for lack of Composer
+$composerConfig = function (string ...$args) use ($root, $composer, &$unrecorded): bool {
+    if ($composer === null) {
+        $unrecorded[] = 'composer config ' . implode(' ', array_map('escapeshellarg', $args));
+
+        return false;
+    }
+    exec($composer . ' config --no-interaction -d ' . escapeshellarg($root) . ' ' . implode(' ', array_map('escapeshellarg', $args)) . ' 2>&1', $out, $status);
+    if ($status !== 0) {
+        fwrite(STDERR, "composer-pie: could not update composer.json: " . implode("\n", $out) . "\n");
+    }
+
+    return $status === 0;
 };
 
 $args = array_slice($argv, 1);
@@ -75,6 +92,11 @@ $env = getenv();
 $env['INSTALL_ROOT'] = $phpExt . '/root';          // where PIE installs: INSTALL_ROOT + extension_dir
 $env['PIE_WORKING_DIRECTORY'] = $phpExt . '/pie';  // pie.json, pie.lock and downloaded sources, instead of ~/.config/pie
 $env['COMPOSER_CACHE_DIR'] ??= $cache . '/composer-cache';
+// A GitHub token lifts GitHub's limit for anonymous API use (60 requests an hour per IP address). PIE reads it from
+// COMPOSER_AUTH (or Composer's auth.json); GITHUB_TOKEN is the name most CI systems and people use.
+if (!isset($env['COMPOSER_AUTH']) && ($env['GITHUB_TOKEN'] ?? '') !== '') {
+    $env['COMPOSER_AUTH'] = json_encode(['github-oauth' => ['github.com' => $env['GITHUB_TOKEN']]]);
+}
 // The target PHP (and PIE's own subprocesses) inherit this, so the project's extensions count as loaded.
 // Entries of other PHPs' conf.d in this project are dropped (we may have been started through vendor/bin/php).
 $scan = array_filter(explode(':', (string) ($env['PHP_INI_SCAN_DIR'] ?? '')), fn ($d) => !str_starts_with($d, $phpExt . '/conf.d/'));
@@ -138,6 +160,67 @@ if ($command === 'install') {
     }
 }
 
+// When GitHub's API refuses PIE (rate limit), the release asset can still be downloaded from its public URL
+// (github.com/<owner>/<repo>/releases/download/<tag>/<asset>), which that limit does not apply to. Returns
+// [package, .so path, zend, extension name, version], or null if there is no asset for this PHP or it does not load.
+// Without $version, the newest stable release.
+$releaseDownload = function (string $package, ?string $version) use ($php, $soPrefix, $env): ?array {
+    $meta = @file_get_contents('https://repo.packagist.org/p2/' . $package . '.json');
+    $entry = [];
+    foreach (json_decode((string) $meta, true)['packages'][$package] ?? [] as $v) {
+        // Packagist's p2 metadata is minified: each version lists only what differs from the one before
+        $entry = array_filter(array_merge($entry, $v), fn ($x) => $x !== '__unset');
+        if ($version === null && preg_match('/^v?\d+(\.\d+)*$/', $entry['version'] ?? '')) {
+            $version = $entry['version'];
+        }
+        if (($entry['version'] ?? null) === $version) {
+            break;
+        }
+    }
+    if ($version === null || ($entry['version'] ?? null) !== $version || !preg_match('#github\.com[/:]([\w.-]+/[\w.-]+?)(?:\.git)?$#', $entry['source']['url'] ?? '', $m)) {
+        return null;
+    }
+    $repo = $m[1];
+    $ext = $entry['php-ext']['extension-name'] ?? preg_replace('/^ext-/', '', explode('/', $package)[1]);
+    $zend = ($entry['type'] ?? '') === 'php-ext-zend';
+    [$phpVer, $zts, $debug, $machine, $os] = explode(' ', trim((string) shell_exec(escapeshellarg($php) . ' -n -r ' . escapeshellarg('echo PHP_MAJOR_VERSION . "." . PHP_MINOR_VERSION, " ", PHP_ZTS, " ", PHP_DEBUG, " ", php_uname("m"), " ", PHP_OS_FAMILY;'))) . ' ? ? ? ? ?');
+    $os = strtolower($os) === 'darwin' ? 'darwin' : 'linux';
+    $arch = ['aarch64' => 'arm64', 'amd64' => 'x86_64'][strtolower($machine)] ?? strtolower($machine);
+    $libc = $os === 'darwin' ? 'bsdlibc' : (glob('/lib/ld-musl-*') ? 'musl' : 'glibc');
+    $tmp = sys_get_temp_dir() . '/composer-pie-' . bin2hex(random_bytes(4));
+    foreach (PhpExt::assetNames($ext, $version, $phpVer, $arch, $os, $libc, $zts === '1', $debug === '1') as $asset) {
+        $data = @file_get_contents("https://github.com/$repo/releases/download/$version/$asset");
+        if ($data === false) {
+            continue;
+        }
+        @mkdir($tmp, 0700, true);
+        file_put_contents("$tmp/$asset", $data);
+        try {
+            (new PharData("$tmp/$asset"))->extractTo("$tmp/x", null, true);
+        } catch (Exception) {
+            continue;
+        }
+        $found = glob("$tmp/x/{,*/}$ext.so", GLOB_BRACE);
+        $so = $soPrefix . $ext . '.so';
+        if ($found) {
+            @mkdir(dirname($so), 0777, true);
+            copy($found[0], $so);
+        }
+        exec('rm -rf ' . escapeshellarg($tmp));
+        $check = sprintf('%s -d %s -r %s', escapeshellarg($php), escapeshellarg(($zend ? 'zend_extension=' : 'extension=') . $so), escapeshellarg('exit(extension_loaded($argv[1]) ? 0 : 1);'));
+        $process = proc_open($check . ' ' . escapeshellarg($ext), [['pipe', 'r'], ['pipe', 'w'], ['pipe', 'w']], $pipes, null, $env);
+        $loads = $found && proc_close($process) === 0;
+        if ($loads) {
+            return [$package, $so, $zend, $ext, $version];
+        }
+        @unlink($so);
+
+        return null;
+    }
+
+    return null;
+};
+
 // Runs PIE. $capture: 'none' passes its output through, 'stderr' holds back its stderr (shown only if we do not go
 // on to try something else), 'all' holds back everything (shown only if it fails).
 $runPie = function (array $args, array $env, string $capture) use ($php, $phar): array {
@@ -177,7 +260,24 @@ if ($command === 'install' || $command === 'upgrade') {
     $how = 'pre-built binary';
     [$exit, $stderr] = $runPie([...$args, '--suppress-download-url-method=composer-default', '--suppress-download-url-method=pre-packaged-source'], $env, $quiet ? 'all' : 'stderr');
     $output = $stderr;
-    if ($exit !== 0 && PhpExt::noBinary($stderr)) {
+    if ($exit !== 0 && PhpExt::githubRefused($stderr)) {
+        // PIE prints the version it chose before it downloads (on stdout, held back only in quiet mode); without
+        // it, an exact version given with the package, or with none the newest stable release
+        $version = preg_match('#Found package: [\w.-]+/[\w.-]+:(\S+)#', $stderr, $m) ? $m[1] : (preg_match('#^[^:]+:v?\d+(\.\d+)*$#', (string) $package) ? explode(':', $package)[1] : null);
+        $downloaded = $package !== null && ($version !== null || !str_contains($package, ':')) ? $releaseDownload(explode(':', $package)[0], $version) : null;
+        if ($downloaded !== null) {
+            $exit = 0;
+            $how = 'pre-built binary, downloaded from the GitHub release because GitHub\'s API refused PIE';
+            $output = "Found package: {$downloaded[0]}:{$downloaded[4]}";
+        } else {
+            fwrite(STDERR, $stderr . "composer-pie: GitHub's API refused PIE's request. Its limit for anonymous use is 60 requests an hour\n"
+                . "  per IP address (shared by everyone behind the same office, CI or cloud address). Give PIE a GitHub token\n"
+                . "  (any token works, no scopes needed: https://github.com/settings/tokens) and run again:\n"
+                . "    GITHUB_TOKEN=<token> vendor/bin/pie install " . ($package ?? '') . "\n"
+                . "  (COMPOSER_AUTH='{\"github-oauth\":{\"github.com\":\"<token>\"}}' or `composer config -g github-oauth.github.com <token>` work too)\n");
+            exit(1);
+        }
+    } elseif ($exit !== 0 && PhpExt::noBinary($stderr)) {
         $how = 'built from source';
         fwrite(STDERR, "composer-pie: no pre-built binary for this platform; building from source\n");
         $toolchain = new Toolchain($cache, $php);
@@ -221,7 +321,7 @@ if ($command === 'install' || $command === 'upgrade') {
     }
     if ($quiet && $exit !== 0) {
         fwrite(STDERR, $output);
-    } elseif ($quiet) {
+    } elseif ($quiet || ($downloaded ?? null)) {
         preg_match('/Found package: (\S+)/', $output, $m);
         fwrite(STDERR, 'composer-pie: installed ' . ($m[1] ?? $package) . " ($how)\n");
     }
@@ -239,6 +339,11 @@ if ($selected && $isProjectMode && $exit === 0 && is_array($stored) && array_dif
     $composerConfig('--json', 'extra.composer-pie.select', json_encode($selected + $stored));
 }
 
+if ($downloaded ?? null) {
+    [$name, $so, $zend, $ext] = $downloaded;
+    @mkdir($confDir, 0777, true);
+    file_put_contents($confDir . '/' . $ext . '.ini', PhpExt::ini($name, $so, $zend, $systemLoads($ext)));
+}
 $extensions = PhpExt::sync($phpExt, $confDir, $soPrefix, $systemLoads);
 
 if (($command === 'install' || $command === 'upgrade') && is_file($root . '/composer.json')) {
@@ -249,18 +354,22 @@ if (($command === 'install' || $command === 'upgrade') && is_file($root . '/comp
     foreach (array_keys(array_filter($extensions)) as $name) {
         $version = trim((string) shell_exec(sprintf('PHP_INI_SCAN_DIR=%s %s -r %s 2>/dev/null', escapeshellarg($env['PHP_INI_SCAN_DIR']), escapeshellarg($php), escapeshellarg('echo phpversion($argv[1]);')) . ' ' . escapeshellarg($name)));
         if (preg_match('/^\d+(\.\d+)*/', $version) && ($platform['ext-' . $name] ?? null) !== $version) {
-            $composerConfig('platform.ext-' . $name, $version);
-            $changed = true;
+            $changed = $composerConfig('platform.ext-' . $name, $version) || $changed;
         }
     }
     if ($changed && is_file($root . '/composer.lock')) {
         // config.platform is part of composer.lock's content hash: refresh the hash (no package changes), so
         // `composer install` does not call the lock file outdated
-        exec(escapeshellarg(getenv('COMPOSER_BINARY') ?: 'composer') . ' update --lock --no-install --no-interaction --quiet -d ' . escapeshellarg($root) . ' 2>&1', $out, $status);
+        exec($composer . ' update --lock --no-install --no-interaction --quiet -d ' . escapeshellarg($root) . ' 2>&1', $out, $status);
         if ($status !== 0) {
             fwrite(STDERR, "composer-pie: composer.json changed; run `composer update --lock` to refresh composer.lock's hash\n");
         }
     }
+}
+if ($unrecorded) {
+    fwrite(STDERR, "composer-pie: Composer not found (no COMPOSER_BINARY, no `composer` on PATH, no composer.phar in the project), so\n"
+        . "  composer.json's config.platform was not updated. Only needed if a package you require needs these extensions: "
+        . implode(' && ', $unrecorded) . "\n");
 }
 if ($exit === 0 && ($command === 'install' || $command === 'upgrade')) {
     touch($phpExt . '/stamp');  // bin/php hints when composer.json/composer.lock are newer than this

@@ -16,10 +16,6 @@ final class PhpExt
 {
     private const MARKER = '; managed by charm/composer-pie: ';
 
-    /**
-     * The conf.d directory for one PHP binary: named after its resolved path, so `php` and `php8.5` share one.
-     * bin/php computes the same name in sh.
-     */
     /** Whether PIE's error output says no pre-built binary exists, so building from source is the way on. */
     public static function noBinary(string $stderr): bool
     {
@@ -30,6 +26,44 @@ final class PhpExt
             || str_contains($flat, 'Couldnotfindreleasebytagname');  // a tag without a GitHub release
     }
 
+    /** Whether PIE failed because GitHub's API refused it: the anonymous rate limit (60 an hour per IP), or a bad token. */
+    public static function githubRefused(string $stderr): bool
+    {
+        $flat = preg_replace('/\s+/', '', $stderr);
+
+        return str_contains($flat, 'CouldnotauthenticateagainstGitHub')
+            || str_contains($flat, 'Couldnotauthenticateagainstgithub.com')
+            || str_contains($flat, 'APIratelimit');
+    }
+
+    /**
+     * The release asset names PIE looks for (PrePackagedBinaryAssetName), most specific first.
+     *
+     * @param string $os 'linux' or 'darwin'
+     * @param string $libc 'glibc', 'musl' or 'bsdlibc'
+     * @return list<string>
+     */
+    public static function assetNames(string $ext, string $version, string $phpMajorMinor, string $arch, string $os, string $libc, bool $zts, bool $debug = false): array
+    {
+        $base = strtolower("php_{$ext}-{$version}_php{$phpMajorMinor}-{$arch}-{$os}-");
+        $d = $debug ? '-debug' : '';
+        $libcs = $os === 'linux' ? [$libc, 'anylibc'] : [$libc];
+        $names = [];
+        foreach ($libcs as $l) {
+            foreach (array_unique([$zts ? '-zts' : '', $zts ? '-zts' : '-nts']) as $ts) {
+                foreach (['zip', 'tgz'] as $type) {
+                    $names[] = "$base$l$d$ts.$type";
+                }
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * The conf.d directory for one PHP binary: named after its resolved path, so `php` and `php8.5` share one.
+     * bin/php computes the same name in sh.
+     */
     public static function confDirFor(string $phpExtDir, string $phpBinary): string
     {
         $real = realpath($phpBinary) ?: $phpBinary;

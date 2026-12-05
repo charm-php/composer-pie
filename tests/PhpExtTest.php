@@ -146,4 +146,24 @@ final class PhpExtTest extends TestCase
         $this->assertTrue(PhpExt::noBinary("  Could not find release by tag na\n  me for 0.1.0"));
         $this->assertFalse(PhpExt::noBinary('  Could not resolve phasync/ext-swerve to a version'));
     }
+
+    public function testGithubRefusedRecognisesTheRateLimitError(): void
+    {
+        // What PIE 1.5.5 prints when api.github.com refuses it (rate limit or bad token), wrapped mid-word
+        $this->assertTrue(PhpExt::githubRefused("  Could not download phasync/ext-phasync using pre-packaged-binary method: Co\n  uld not authenticate against github.com"));
+        $this->assertTrue(PhpExt::githubRefused('API rate limit exceeded for 203.0.113.9.'));
+        $this->assertFalse(PhpExt::githubRefused('  Could not find release asset for phasync/ext-swerve:0.1.0'));
+    }
+
+    public function testAssetNamesMatchPiesAndTheReleasedOnes(): void
+    {
+        $names = PhpExt::assetNames('phasync', '2.1.0', '8.3', 'x86_64', 'linux', 'glibc', false);
+        $this->assertSame('php_phasync-2.1.0_php8.3-x86_64-linux-glibc.zip', $names[0]);
+        $this->assertContains('php_phasync-2.1.0_php8.3-x86_64-linux-glibc-nts.zip', $names);  // as released
+        $this->assertContains('php_phasync-2.1.0_php8.3-x86_64-linux-anylibc-nts.tgz', $names);
+        $this->assertSame(
+            ['php_swerve-0.1.0_php8.5-arm64-darwin-bsdlibc-debug-zts.zip', 'php_swerve-0.1.0_php8.5-arm64-darwin-bsdlibc-debug-zts.tgz'],
+            PhpExt::assetNames('swerve', '0.1.0', '8.5', 'arm64', 'darwin', 'bsdlibc', true, true),
+        );
+    }
 }

@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- When GitHub's API refuses PIE ("Could not authenticate against github.com": the anonymous limit of 60 requests an hour per IP address, or a bad token), the pre-built binary is downloaded from the release's public URL instead, which that limit does not apply to. If that fails too, composer-pie says how to give PIE a token.
+- `GITHUB_TOKEN` is passed to PIE (as `COMPOSER_AUTH`) when `COMPOSER_AUTH` is not set.
+- Composer is found as `COMPOSER_BINARY`, `composer` on `PATH` or `composer.phar` in the project. Without any, one message says what was not recorded in `config.platform`, instead of "composer: not found" and a `composer update --lock` hint for a change that was never made.
+
 ## 0.1.1 (2026-11-29)
 
 - `vendor/bin/pie install <package>` is quiet: one line as it starts and one when done (`installed vendor/package:1.2.3 (pre-built binary)` or `(built from source)`); PIE's full output only when it fails, or with `-v`. Project mode (`vendor/bin/pie install` without a package) shows PIE's output as before, since PIE may ask which package to use.
