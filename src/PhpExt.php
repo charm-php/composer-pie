@@ -36,6 +36,12 @@ final class PhpExt
             || str_contains($flat, 'APIratelimit');
     }
 
+    /** Whether PIE found the binary's .zip but cannot open it: no ext-zip and no unzip (the official Docker images). */
+    public static function cannotUnzip(string $stderr): bool
+    {
+        return str_contains(preg_replace('/\s+/', '', $stderr), 'Thezipextensionandunzip/7zcommandsarebothmissing');
+    }
+
     /**
      * The release asset names PIE looks for (PrePackagedBinaryAssetName), most specific first.
      *

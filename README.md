@@ -67,7 +67,7 @@ vendor/bin/pie install xdebug/xdebug
 ### The extension publishes pre-built binaries
 
 Then no build tools are needed at all; `vendor/bin/pie install` downloads the binary for your PHP version and
-platform.
+platform (and unpacks it itself where PIE could not: a `.zip` without ext-zip or `unzip`).
 
 PIE finds the binary through GitHub's API, which allows 60 requests an hour per IP address without a token. On a
 shared office, CI or cloud address that runs out, and GitHub answers "Could not authenticate against github.com".

@@ -155,6 +155,13 @@ final class PhpExtTest extends TestCase
         $this->assertFalse(PhpExt::githubRefused('  Could not find release asset for phasync/ext-swerve:0.1.0'));
     }
 
+    public function testCannotUnzipRecognisesPiesMissingUnzipError(): void
+    {
+        // PIE on the official Docker images (no ext-zip, no unzip), regression: the install failed there
+        $this->assertTrue(PhpExt::cannotUnzip("  The zip extension and unzip/7z commands are both missing, skippin\n  g."));
+        $this->assertFalse(PhpExt::cannotUnzip('  Could not authenticate against github.com'));
+    }
+
     public function testAssetNamesMatchPiesAndTheReleasedOnes(): void
     {
         $names = PhpExt::assetNames('phasync', '2.1.0', '8.3', 'x86_64', 'linux', 'glibc', false);

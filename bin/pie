@@ -161,7 +161,8 @@ if ($command === 'install') {
 }
 
 // When GitHub's API refuses PIE (rate limit), the release asset can still be downloaded from its public URL
-// (github.com/<owner>/<repo>/releases/download/<tag>/<asset>), which that limit does not apply to. Returns
+// (github.com/<owner>/<repo>/releases/download/<tag>/<asset>), which that limit does not apply to; and when PIE
+// cannot open a .zip (no ext-zip, no unzip: the official Docker images), PharData can. Returns
 // [package, .so path, zend, extension name, version], or null if there is no asset for this PHP or it does not load.
 // Without $version, the newest stable release.
 $releaseDownload = function (string $package, ?string $version) use ($php, $soPrefix, $env): ?array {
@@ -260,15 +261,19 @@ if ($command === 'install' || $command === 'upgrade') {
     $how = 'pre-built binary';
     [$exit, $stderr] = $runPie([...$args, '--suppress-download-url-method=composer-default', '--suppress-download-url-method=pre-packaged-source'], $env, $quiet ? 'all' : 'stderr');
     $output = $stderr;
-    if ($exit !== 0 && PhpExt::githubRefused($stderr)) {
+    if ($exit !== 0 && (PhpExt::githubRefused($stderr) || PhpExt::cannotUnzip($stderr))) {
+        $refused = PhpExt::githubRefused($stderr);
         // PIE prints the version it chose before it downloads (on stdout, held back only in quiet mode); without
         // it, an exact version given with the package, or with none the newest stable release
         $version = preg_match('#Found package: [\w.-]+/[\w.-]+:(\S+)#', $stderr, $m) ? $m[1] : (preg_match('#^[^:]+:v?\d+(\.\d+)*$#', (string) $package) ? explode(':', $package)[1] : null);
         $downloaded = $package !== null && ($version !== null || !str_contains($package, ':')) ? $releaseDownload(explode(':', $package)[0], $version) : null;
         if ($downloaded !== null) {
             $exit = 0;
-            $how = 'pre-built binary, downloaded from the GitHub release because GitHub\'s API refused PIE';
+            $how = $refused ? 'pre-built binary, downloaded from the GitHub release because GitHub\'s API refused PIE' : 'pre-built binary, unpacked without unzip';
             $output = "Found package: {$downloaded[0]}:{$downloaded[4]}";
+        } elseif (!$refused) {
+            fwrite(STDERR, $stderr . "composer-pie: PIE cannot unpack the binary without unzip or ext-zip: install unzip (apt-get install unzip)\n");
+            exit(1);
         } else {
             fwrite(STDERR, $stderr . "composer-pie: GitHub's API refused PIE's request. Its limit for anonymous use is 60 requests an hour\n"
                 . "  per IP address (shared by everyone behind the same office, CI or cloud address). Give PIE a GitHub token\n"

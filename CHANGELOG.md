@@ -3,6 +3,7 @@
 ## Unreleased
 
 - When GitHub's API refuses PIE ("Could not authenticate against github.com": the anonymous limit of 60 requests an hour per IP address, or a bad token), the pre-built binary is downloaded from the release's public URL instead, which that limit does not apply to. If that fails too, composer-pie says how to give PIE a token.
+- A pre-built `.zip` binary installs on a PHP without ext-zip and without `unzip` (the official Docker images, where PIE says "The zip extension and unzip/7z commands are both missing"): composer-pie unpacks it itself.
 - `GITHUB_TOKEN` is passed to PIE (as `COMPOSER_AUTH`) when `COMPOSER_AUTH` is not set.
 - Composer is found as `COMPOSER_BINARY`, `composer` on `PATH` or `composer.phar` in the project. Without any, one message says what was not recorded in `config.platform`, instead of "composer: not found" and a `composer update --lock` hint for a change that was never made.
 
