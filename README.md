@@ -12,6 +12,8 @@ vendor/bin/php your-script.php            # runs with xdebug loaded
 It uses [PIE](https://github.com/php/pie), the PHP Foundation's extension installer, to find, download and build the
 extension. composer-pie is an unofficial companion to PIE, not part of it.
 
+PHP 8.3 to 8.6 on Linux or macOS, with Composer. composer-pie downloads PIE itself the first time it runs.
+
 ## What it is for
 
 composer-pie is for PHP that runs from the command line: long-running servers and workers, scripts, tests and tools.
