@@ -6,6 +6,7 @@
 - A pre-built `.zip` binary installs on a PHP without ext-zip and without `unzip` (the official Docker images, where PIE says "The zip extension and unzip/7z commands are both missing"): composer-pie unpacks it itself.
 - `GITHUB_TOKEN` is passed to PIE (as `COMPOSER_AUTH`) when `COMPOSER_AUTH` is not set.
 - Composer is found as `COMPOSER_BINARY`, `composer` on `PATH` or `composer.phar` in the project. Without any, one message says what was not recorded in `config.platform`, instead of "composer: not found" and a `composer update --lock` hint for a change that was never made.
+- README: the PHP versions and systems composer-pie runs on. CI runs the tests on PHP 8.3 to 8.6.
 
 ## 0.1.1 (2026-11-29)
 

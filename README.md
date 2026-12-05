@@ -69,13 +69,15 @@ vendor/bin/pie install xdebug/xdebug
 ### The extension publishes pre-built binaries
 
 Then no build tools are needed at all; `vendor/bin/pie install` downloads the binary for your PHP version and
-platform (and unpacks it itself where PIE could not: a `.zip` without ext-zip or `unzip`).
+platform (and, from the next release, unpacks it itself where PIE could not: a `.zip` without ext-zip or `unzip`;
+with 0.1.1, `apt-get install -y unzip` first).
 
 PIE finds the binary through GitHub's API, which allows 60 requests an hour per IP address without a token. On a
 shared office, CI or cloud address that runs out, and GitHub answers "Could not authenticate against github.com".
-composer-pie then downloads the release asset from its public URL (`github.com/<owner>/<repo>/releases/download/...`),
-which that limit does not apply to. Should that fail too, give PIE a token (any GitHub token, no scopes needed):
-`GITHUB_TOKEN=<token> vendor/bin/pie install <package>`, or `COMPOSER_AUTH`, or `composer config -g github-oauth.github.com <token>`.
+From the next release, composer-pie then downloads the release asset from its public URL
+(`github.com/<owner>/<repo>/releases/download/...`), which that limit does not apply to. Otherwise (and with 0.1.1),
+give PIE a token (any GitHub token, no scopes needed): `composer config -g github-oauth.github.com <token>`, or
+`COMPOSER_AUTH='{"github-oauth":{"github.com":"<token>"}}'`; from the next release also `GITHUB_TOKEN=<token>`.
 
 ### Linux without build tools
 
