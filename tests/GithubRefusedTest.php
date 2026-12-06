@@ -45,6 +45,7 @@ final class GithubRefusedTest extends TestCase
     {
         $out = $this->sh("COMPOSER_AUTH='{\"github-oauth\":{\"github.com\":\"ghp_invalid000000000000000000000000000000\"}}' vendor/bin/pie install phasync/ext-phasync");
         $this->assertStringContainsString('downloaded from the GitHub release', $out);
+        $this->assertMatchesRegularExpression("/installed phasync\\/ext-phasync:\\S+ \\(pre-built binary, downloaded from the GitHub release because GitHub's API refused PIE, sha256 verified against the release's SHA256SUMS\\)/", $out);
         $this->assertSame('1', $this->sh('vendor/bin/php -r ' . escapeshellarg('echo (int) extension_loaded("phasync");')));
     }
 }

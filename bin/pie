@@ -267,7 +267,7 @@ if ($command === 'install' || $command === 'upgrade') {
         $args[] = '--no-interaction';  // nobody sees a question while its output is held back
         fwrite(STDERR, "composer-pie: installing $package\n");
     }
-    $how = 'pre-built binary';
+    $how = 'pre-built binary, through PIE';
     [$exit, $stderr] = $runPie([...$args, '--suppress-download-url-method=composer-default', '--suppress-download-url-method=pre-packaged-source'], $env, $quiet ? 'all' : 'stderr');
     $output = $stderr;
     if ($exit !== 0 && (PhpExt::githubRefused($stderr) || PhpExt::cannotUnzip($stderr))) {
@@ -278,7 +278,9 @@ if ($command === 'install' || $command === 'upgrade') {
         $downloaded = $package !== null && ($version !== null || !str_contains($package, ':')) ? $releaseDownload(explode(':', $package)[0], $version) : null;
         if ($downloaded !== null) {
             $exit = 0;
-            $how = $refused ? 'pre-built binary, downloaded from the GitHub release because GitHub\'s API refused PIE' : 'pre-built binary, unpacked without unzip';
+            // what was used, and that the binary is the one the release lists (no parentheses: swerve reads this line)
+            $how = ($refused ? 'pre-built binary, downloaded from the GitHub release because GitHub\'s API refused PIE' : 'pre-built binary from the GitHub release, unpacked without unzip')
+                . ", sha256 verified against the release's SHA256SUMS";
             $output = "Found package: {$downloaded[0]}:{$downloaded[4]}";
         } elseif (!$refused) {
             fwrite(STDERR, $stderr . "composer-pie: PIE cannot unpack the binary without unzip or ext-zip: install unzip (apt-get install unzip)\n");
