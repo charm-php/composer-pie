@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The line `vendor/bin/pie install <package>` ends with says how the binary came: `(pre-built binary, through PIE)`, or from the release download with `sha256 verified against the release's SHA256SUMS`, or `(built from source)`.
 - The release-download fallback (GitHub's API refused PIE, or no unzip) installs a binary only when its release's `SHA256SUMS` lists it with the same sha256: without `SHA256SUMS`, unlisted or different, it is refused with a message and nothing is loaded. Before, the downloaded binary was loaded into PHP unchecked. Its downloads follow redirects to `https://` only and send no credentials.
 - CI runs the README's quick start as written in a new project (`.github/workflows/readme.yml`): on changes, weekly, and by hand.
 - `dev-main` is an alias of `0.1.x-dev` (`extra.branch-alias`), so `charm/composer-pie:dev-main` satisfies `^0.1` (swerve's `^0.1.1`) without an `as` alias.
