@@ -16,6 +16,35 @@ final class PhpExt
 {
     private const MARKER = '; managed by charm/composer-pie: ';
 
+    /**
+     * What `vendor/bin/pie install` installs from: composer.json's ext-* requirements and composer.lock's php-ext
+     * packages with their versions. install writes it into the stamp; bin/php compares it when composer.json or
+     * composer.lock is newer than the stamp, and only then says to run `vendor/bin/pie install` again.
+     */
+    public static function fingerprint(string $root): string
+    {
+        $json = json_decode((string) @file_get_contents($root . '/composer.json'), true);
+        $lock = json_decode((string) @file_get_contents($root . '/composer.lock'), true);
+        $wants = [];
+        foreach (['require', 'require-dev'] as $key) {
+            foreach ((array) ($json[$key] ?? []) as $name => $constraint) {
+                if (str_starts_with((string) $name, 'ext-')) {
+                    $wants[] = "$name:$constraint";
+                }
+            }
+        }
+        foreach (['packages', 'packages-dev'] as $key) {
+            foreach ((array) ($lock[$key] ?? []) as $package) {
+                if (\in_array($package['type'] ?? '', ['php-ext', 'php-ext-zend'], true)) {
+                    $wants[] = ($package['name'] ?? '') . '@' . ($package['version'] ?? '');
+                }
+            }
+        }
+        sort($wants);
+
+        return 'composer-pie extensions ' . sha1(implode("\n", $wants));
+    }
+
     /** Whether PIE's error output says no pre-built binary exists, so building from source is the way on. */
     public static function noBinary(string $stderr): bool
     {
