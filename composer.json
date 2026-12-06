@@ -11,6 +11,7 @@
     ],
     "homepage": "https://github.com/charm-php/composer-pie",
     "support": {
+        "docs": "https://github.com/charm-php/composer-pie#readme",
         "issues": "https://github.com/charm-php/composer-pie/issues",
         "source": "https://github.com/charm-php/composer-pie"
     },
