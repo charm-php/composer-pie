@@ -43,6 +43,62 @@ final class PhpExt
     }
 
     /**
+     * The body of an https URL, following redirects only to https URLs (GitHub sends release downloads on to
+     * its asset host); null on any other scheme, an error status, or no answer. Sends no credentials.
+     */
+    public static function fetchHttps(string $url): ?string
+    {
+        for ($hops = 0; $hops < 5; ++$hops) {
+            if (!str_starts_with($url, 'https://')) {
+                return null;
+            }
+            $context = stream_context_create(['http' => ['follow_location' => 0, 'ignore_errors' => true, 'timeout' => 60]]);
+            $stream = @fopen($url, 'r', false, $context);
+            if ($stream === false) {
+                return null;
+            }
+            $headers = stream_get_meta_data($stream)['wrapper_data'] ?? [];
+            $body = stream_get_contents($stream);
+            fclose($stream);
+            if ($body === false || !preg_match('#^HTTP/\S+\s+(\d+)#', $headers[0] ?? '', $status)) {
+                return null;
+            }
+            if ($status[1] >= 300 && $status[1] < 400) {
+                $location = null;
+                foreach ($headers as $header) {
+                    if (preg_match('#^Location:\s*(\S+)#i', $header, $m)) {
+                        $location = $m[1];
+                    }
+                }
+                if ($location === null) {
+                    return null;
+                }
+                $url = $location;
+                continue;
+            }
+
+            return $status[1] === '200' ? $body : null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether $data is the asset named $asset as the release's SHA256SUMS lists it (`<sha256>  <name>`, or
+     * `<sha256> *<name>`). False without SHA256SUMS, or when it does not list the asset: nothing unchecked is loaded.
+     */
+    public static function sha256Matches(?string $sums, string $asset, string $data): bool
+    {
+        foreach (preg_split('/\R/', (string) $sums) as $line) {
+            if (preg_match('/^([0-9a-f]{64})\s+\*?(\S+)$/i', trim($line), $m) && $m[2] === $asset) {
+                return hash_equals(strtolower($m[1]), hash('sha256', $data));
+            }
+        }
+
+        return false;
+    }
+
+    /**
      * The release asset names PIE looks for (PrePackagedBinaryAssetName), most specific first.
      *
      * @param string $os 'linux' or 'darwin'

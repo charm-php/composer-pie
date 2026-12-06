@@ -166,7 +166,7 @@ if ($command === 'install') {
 // [package, .so path, zend, extension name, version], or null if there is no asset for this PHP or it does not load.
 // Without $version, the newest stable release.
 $releaseDownload = function (string $package, ?string $version) use ($php, $soPrefix, $env): ?array {
-    $meta = @file_get_contents('https://repo.packagist.org/p2/' . $package . '.json');
+    $meta = PhpExt::fetchHttps('https://repo.packagist.org/p2/' . $package . '.json');
     $entry = [];
     foreach (json_decode((string) $meta, true)['packages'][$package] ?? [] as $v) {
         // Packagist's p2 metadata is minified: each version lists only what differs from the one before
@@ -189,10 +189,19 @@ $releaseDownload = function (string $package, ?string $version) use ($php, $soPr
     $arch = ['aarch64' => 'arm64', 'amd64' => 'x86_64'][strtolower($machine)] ?? strtolower($machine);
     $libc = $os === 'darwin' ? 'bsdlibc' : (glob('/lib/ld-musl-*') ? 'musl' : 'glibc');
     $tmp = sys_get_temp_dir() . '/composer-pie-' . bin2hex(random_bytes(4));
+    $release = "https://github.com/$repo/releases/download/$version";
+    $sums = null;
     foreach (PhpExt::assetNames($ext, $version, $phpVer, $arch, $os, $libc, $zts === '1', $debug === '1') as $asset) {
-        $data = @file_get_contents("https://github.com/$repo/releases/download/$version/$asset");
-        if ($data === false) {
+        $data = PhpExt::fetchHttps("$release/$asset");
+        if ($data === null) {
             continue;
+        }
+        // Loaded into PHP below: only what the release's SHA256SUMS vouches for
+        $sums ??= PhpExt::fetchHttps("$release/SHA256SUMS") ?? '';
+        if (!PhpExt::sha256Matches($sums, $asset, $data)) {
+            fwrite(STDERR, "composer-pie: $asset " . ($sums === '' ? "has no SHA256SUMS in its release ($release) to check it against" : 'does not match its release\'s SHA256SUMS') . ": not installed\n");
+
+            return null;
         }
         @mkdir($tmp, 0700, true);
         file_put_contents("$tmp/$asset", $data);
