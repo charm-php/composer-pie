@@ -75,6 +75,40 @@ final class BinPhpTest extends TestCase
         $this->assertStringContainsString('no real php found', $out);
     }
 
+    public function testHintsOnlyWhenTheExtensionsAskedForChanged(): void
+    {
+        // blind test 5: `composer require laravel/octane` after the extensions were installed printed the hint
+        $code = 'echo "ok";';
+        $json = ['require' => ['php' => '^8.3', 'ext-phasync' => '*']];
+        $lock = ['packages' => [['name' => 'phasync/ext-phasync', 'version' => '2.1.0', 'type' => 'php-ext'], ['name' => 'a/lib', 'version' => '1.0.0', 'type' => 'library']]];
+        file_put_contents($this->project . '/composer.json', json_encode($json));
+        file_put_contents($this->project . '/composer.lock', json_encode($lock));
+        mkdir($this->project . '/vendor/php-ext');
+        $stamp = $this->project . '/vendor/php-ext/stamp';
+        file_put_contents($stamp, PhpExt::fingerprint($this->project));
+        touch($stamp, time() - 100);
+
+        // another library: composer.json and composer.lock are newer, the extensions are the same
+        $json['require']['laravel/octane'] = '^2.0';
+        $lock['packages'][] = ['name' => 'laravel/octane', 'version' => '2.9.0', 'type' => 'library'];
+        file_put_contents($this->project . '/composer.json', json_encode($json));
+        file_put_contents($this->project . '/composer.lock', json_encode($lock));
+        $this->assertSame('ok', $this->phpWith('', $code), 'no extension changed: no hint');
+        clearstatcache();
+        $this->assertGreaterThanOrEqual(filemtime($this->project . '/composer.lock'), filemtime($stamp), 'the stamp is refreshed, so the next run is one stat again');
+
+        touch($stamp, time() - 100);
+        $lock['packages'][0]['version'] = '2.1.1';
+        file_put_contents($this->project . '/composer.lock', json_encode($lock));
+        $this->assertSame("composer-pie: run vendor/bin/pie install to update the project's extensions\nok", $this->phpWith('', $code), 'an extension\'s version changed');
+
+        file_put_contents($stamp, PhpExt::fingerprint($this->project));
+        touch($stamp, time() - 100);
+        $json['require']['ext-swerve'] = '*';
+        file_put_contents($this->project . '/composer.json', json_encode($json));
+        $this->assertStringContainsString('run vendor/bin/pie install', $this->phpWith('', $code), 'a new ext-* requirement');
+    }
+
     public function testHintsWhenComposerJsonIsNewerThanTheInstallStamp(): void
     {
         $code = 'echo "ok";';

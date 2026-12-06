@@ -36,11 +36,18 @@ key=$(printf '%s' "${key#/}" | tr -c 'A-Za-z0-9._-' _)
 vendor=$(cd "${vendor:-$(dirname "$self")/../../..}" && pwd)
 confd=$vendor/php-ext/conf.d/$key
 
-# Hint when composer.json / composer.lock changed since the last `vendor/bin/pie install` (which writes the stamp;
-# no stamp, no hint, so projects that never used pie are left alone). One stat each, no parsing.
+# Hint when the extensions composer.json / composer.lock ask for changed since the last `vendor/bin/pie install`
+# (which writes the stamp; no stamp, no hint, so projects that never used pie are left alone). Usually one stat
+# each; only when one of them is newer is it read, and if the extensions are the same the stamp is refreshed.
 stamp=$vendor/php-ext/stamp
 if [ -f "$stamp" ] && { [ "$vendor/../composer.json" -nt "$stamp" ] || [ "$vendor/../composer.lock" -nt "$stamp" ]; }; then
-    echo "composer-pie: run vendor/bin/pie install to update the project's extensions" >&2
+    same=$("$real" -n -r 'require $argv[1]; echo \Charm\ComposerPie\PhpExt::fingerprint($argv[2]) === file_get_contents($argv[3]) ? "same" : "";' \
+        "$(dirname "$self")/../src/PhpExt.php" "$vendor/.." "$stamp" 2>/dev/null)
+    if [ "$same" = same ]; then
+        touch "$stamp"
+    else
+        echo "composer-pie: run vendor/bin/pie install to update the project's extensions" >&2
+    fi
 fi
 
 # Leading ":" keeps PHP's own scan dir; an existing value is kept before ours. Entries of other conf.d dirs of

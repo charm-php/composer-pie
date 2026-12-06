@@ -388,6 +388,7 @@ if ($unrecorded) {
         . implode(' && ', $unrecorded) . "\n");
 }
 if ($exit === 0 && ($command === 'install' || $command === 'upgrade')) {
-    touch($phpExt . '/stamp');  // bin/php hints when composer.json/composer.lock are newer than this
+    // bin/php hints when composer.json/composer.lock are newer than this and the extensions they ask for differ
+    file_put_contents($phpExt . '/stamp', PhpExt::fingerprint($root));
 }
 exit($exit);
