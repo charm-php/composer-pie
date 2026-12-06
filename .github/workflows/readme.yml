@@ -1,0 +1,79 @@
+name: README
+
+# The README's first ```bash block (the quick start) runs as written in a new project, with this
+# commit's composer-pie (a path repository, as version 0.1.99, so the plain `composer require`
+# takes it): PIE and xdebug come from the network, which is the point of it. Not in the PHP
+# matrix: when the README or the code changes, weekly, and by hand. Downloads are retried; a
+# scheduled run reports a problem once (the verdict job).
+on:
+  push:
+    branches: [main]
+    paths: [README.md, src/**, bin/**, toolchain/**, composer.json, .github/workflows/readme.yml]
+  pull_request:
+    paths: [README.md, src/**, bin/**, toolchain/**, composer.json, .github/workflows/readme.yml]
+  schedule:
+    - cron: '47 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  quick-start:
+    runs-on: ubuntu-latest
+    continue-on-error: ${{ github.event_name == 'schedule' }}
+    env:   # the workflow's token: the shared runners' IPs reach GitHub's anonymous API limit
+      COMPOSER_AUTH: '{"github-oauth":{"github.com":"${{ github.token }}"}}'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.5'
+          coverage: none
+      - name: The quick start, as the README has it (retried; it downloads)
+        run: |
+          mkdir "$RUNNER_TEMP/app" && cd "$RUNNER_TEMP/app"
+          echo '{"name": "test/app"}' > composer.json
+          composer config repositories.composer-pie '{"type": "path", "url": "${{ github.workspace }}", "options": {"symlink": false, "versions": {"charm/composer-pie": "0.1.99"}}}'
+          composer config allow-plugins.charm/composer-pie true
+          echo '<?php echo extension_loaded("xdebug") ? "xdebug loaded\n" : "no xdebug\n";' > your-script.php
+          awk '/^```bash$/ { f = 1; next } f && /^```$/ { exit } f' "$GITHUB_WORKSPACE/README.md" > quick-start.sh
+          cat quick-start.sh
+          grep -q 'vendor/bin/php your-script.php' quick-start.sh
+          for i in 1 2 3; do bash -e quick-start.sh > out.txt && break; [ $i = 3 ] && exit 1; sleep 30; done
+          cat out.txt
+          test "$(tail -1 out.txt)" = 'xdebug loaded'
+          # the README's table: composer exec runs PHP with the project's extensions too
+          test "$(composer exec -- php your-script.php)" = 'xdebug loaded'
+          # and the system PHP does not have it
+          test "$(php your-script.php)" = 'no xdebug'
+      - name: Passed
+        run: 'true'
+
+  # A scheduled run reports a problem once: its jobs do not fail the run (continue-on-error on
+  # schedule), and this fails only when they did not all pass and the last scheduled run's did.
+  # Every checked job ends with a step named "Passed", which runs only when all before it passed.
+  verdict:
+    if: always() && github.event_name == 'schedule'
+    needs: [quick-start]
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          WORKFLOW_REF: ${{ github.workflow_ref }}
+        run: |
+          passed() {  # run id: every job but this one passed (and reached its "Passed" step, if it has one)
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/jobs?per_page=100" \
+              --jq '[.jobs[] | select(.name != "verdict") | (.conclusion == "success" or .conclusion == "skipped") and ([.steps[] | select(.name == "Passed" and .conclusion != "success")] | length == 0)] | all' | grep -qx true
+          }
+          passed "$GITHUB_RUN_ID" && exit 0
+          wf=$(basename "${WORKFLOW_REF%@*}")
+          prev=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$wf/runs?event=schedule&status=completed&per_page=1" --jq '.workflow_runs[0].id // empty')
+          if [ -n "$prev" ] && ! passed "$prev"; then
+            echo "::warning::Still failing, as the last scheduled run ($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$prev) did, which reported it."
+            exit 0
+          fi
+          echo "::error::A job of this run failed (above). Later scheduled runs stay quiet while it keeps failing."
+          exit 1

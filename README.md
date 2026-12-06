@@ -164,6 +164,9 @@ vendor/bin/phpunit                      # unit tests
 vendor/bin/phpunit --group integration  # real installs: needs network and a compiler, a few minutes
 ```
 
+The first ```` ```bash ```` block of this README, the quick start, runs as written in a new project in CI
+([readme.yml](.github/workflows/readme.yml)): keep it a complete sequence of commands.
+
 ## License
 
 MIT. PIE is BSD-3-Clause, by the PHP Foundation.

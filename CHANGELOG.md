@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- CI runs the README's quick start as written in a new project (`.github/workflows/readme.yml`): on changes, weekly, and by hand.
 - `dev-main` is an alias of `0.1.x-dev` (`extra.branch-alias`), so `charm/composer-pie:dev-main` satisfies `^0.1` (swerve's `^0.1.1`) without an `as` alias.
 - When GitHub's API refuses PIE ("Could not authenticate against github.com": the anonymous limit of 60 requests an hour per IP address, or a bad token), the pre-built binary is downloaded from the release's public URL instead, which that limit does not apply to. If that fails too, composer-pie says how to give PIE a token.
 - A pre-built `.zip` binary installs on a PHP without ext-zip and without `unzip` (the official Docker images, where PIE says "The zip extension and unzip/7z commands are both missing"): composer-pie unpacks it itself.
